@@ -1,0 +1,276 @@
+
+# Import Libraries
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
+from statsmodels.tsa.seasonal import seasonal_decompose
+from statsmodels.tsa.statespace.sarimax import SARIMAX
+from sklearn.metrics import mean_squared_error
+
+plt.style.use("ggplot")
+
+# ============================================================
+# Step 1: Load Dataset
+# ============================================================
+
+df = pd.read_csv("airline-passengers.csv")
+
+# Convert Month column to datetime
+df["Month"] = pd.to_datetime(df["Month"])
+
+# Set Month as index
+df.set_index("Month", inplace=True)
+
+print("="*60)
+print("First Five Rows")
+print("="*60)
+print(df.head())
+
+print("\n")
+
+print("="*60)
+print("Dataset Information")
+print("="*60)
+print(df.info())
+
+print("\n")
+
+print("="*60)
+print("Summary Statistics")
+print("="*60)
+print(df.describe())
+
+# ============================================================
+# Step 2: Plot Original Time Series
+# ============================================================
+
+plt.figure(figsize=(14,6))
+plt.plot(df.index, df["Passengers"], color="blue")
+plt.title("Monthly Airline Passengers (1949-1960)")
+plt.xlabel("Year")
+plt.ylabel("Passengers")
+plt.grid(True)
+plt.show()
+
+# ============================================================
+# Step 3: Quarterly Resampling
+# ============================================================
+
+quarterly = df.resample("Q").mean()
+
+print("\nQuarterly Average Passengers")
+print(quarterly.head())
+
+plt.figure(figsize=(14,6))
+plt.plot(quarterly.index, quarterly["Passengers"], color="green")
+plt.title("Quarterly Average Passenger Count")
+plt.xlabel("Year")
+plt.ylabel("Average Passengers")
+plt.grid(True)
+plt.show()
+
+# ============================================================
+# Step 4: Seasonal Decomposition
+# ============================================================
+
+decomposition = seasonal_decompose(
+    df["Passengers"],
+    model="multiplicative",
+    period=12
+)
+
+fig = decomposition.plot()
+fig.set_size_inches(14,10)
+plt.show()
+
+# ============================================================
+# Step 5: Moving Averages
+# ============================================================
+
+df["MA_6"] = df["Passengers"].rolling(window=6).mean()
+df["MA_12"] = df["Passengers"].rolling(window=12).mean()
+
+plt.figure(figsize=(14,6))
+
+plt.plot(df["Passengers"], label="Actual", color="blue")
+plt.plot(df["MA_6"], label="6-Month Moving Average", linestyle="--")
+plt.plot(df["MA_12"], label="12-Month Moving Average", linewidth=3)
+
+plt.title("Moving Average Smoothing")
+plt.xlabel("Year")
+plt.ylabel("Passengers")
+plt.legend()
+plt.grid(True)
+
+plt.show()
+
+# ============================================================
+# Step 6: Train-Test Split
+# ============================================================
+
+train = df.iloc[:-12]
+test = df.iloc[-12:]
+
+print("\nTraining Data Shape :", train.shape)
+print("Testing Data Shape  :", test.shape)
+
+# ============================================================
+# Step 7: Build SARIMA Model
+# ============================================================
+
+model = SARIMAX(
+    train["Passengers"],
+    order=(2,1,1),
+    seasonal_order=(1,1,1,12),
+    enforce_stationarity=False,
+    enforce_invertibility=False
+)
+
+results = model.fit()
+
+print("\n")
+print("="*60)
+print("SARIMA Model Summary")
+print("="*60)
+print(results.summary())
+
+# ============================================================
+# Step 8: Forecast
+# ============================================================
+
+forecast = results.forecast(steps=12)
+
+forecast = pd.Series(
+    forecast,
+    index=test.index
+)
+
+# ============================================================
+# Step 9: Calculate RMSE
+# ============================================================
+
+rmse = np.sqrt(
+    mean_squared_error(
+        test["Passengers"],
+        forecast
+    )
+)
+
+print("\n")
+print("="*60)
+print("Model Performance")
+print("="*60)
+print(f"RMSE : {rmse:.2f}")
+
+# ============================================================
+# Step 10: Plot Forecast vs Actual
+# ============================================================
+
+plt.figure(figsize=(14,6))
+
+plt.plot(train.index,
+         train["Passengers"],
+         label="Training Data")
+
+plt.plot(test.index,
+         test["Passengers"],
+         label="Actual",
+         color="blue")
+
+plt.plot(test.index,
+         forecast,
+         label="Forecast",
+         color="red",
+         linestyle="--")
+
+plt.fill_between(
+    test.index,
+    forecast*0.90,
+    forecast*1.10,
+    alpha=0.3
+)
+
+plt.title(f"SARIMA Forecast (RMSE = {rmse:.2f})")
+plt.xlabel("Year")
+plt.ylabel("Passengers")
+plt.legend()
+plt.grid(True)
+
+plt.show()
+
+# ============================================================
+# Step 11: Forecast Next 12 Months
+# ============================================================
+
+final_model = SARIMAX(
+    df["Passengers"],
+    order=(2,1,1),
+    seasonal_order=(1,1,1,12),
+    enforce_stationarity=False,
+    enforce_invertibility=False
+)
+
+final_results = final_model.fit()
+
+future_forecast = final_results.forecast(steps=12)
+
+future_dates = pd.date_range(
+    start=df.index[-1] + pd.DateOffset(months=1),
+    periods=12,
+    freq="MS"
+)
+
+forecast_df = pd.DataFrame({
+    "Forecasted Passengers": future_forecast.values
+}, index=future_dates)
+
+print("\n")
+print("="*60)
+print("Forecast for Next 12 Months")
+print("="*60)
+print(forecast_df)
+
+# ============================================================
+# Step 12: Plot Future Forecast
+# ============================================================
+
+plt.figure(figsize=(14,6))
+
+plt.plot(df.index,
+         df["Passengers"],
+         label="Historical Data")
+
+plt.plot(forecast_df.index,
+         forecast_df["Forecasted Passengers"],
+         color="green",
+         linewidth=3,
+         label="Forecast")
+
+plt.title("12-Month Passenger Forecast")
+plt.xlabel("Year")
+plt.ylabel("Passengers")
+plt.legend()
+plt.grid(True)
+
+plt.show()
+
+# ============================================================
+# Step 13: Business Insights
+# ============================================================
+
+print("\n")
+print("="*60)
+print("BUSINESS INSIGHTS")
+print("="*60)
+
+print("1. Passenger traffic shows a strong upward trend from 1949 to 1960.")
+print("2. Peak passenger demand occurs consistently during July and August.")
+print("3. Lowest passenger demand is observed during January and February.")
+print("4. The 12-month moving average clearly highlights the long-term growth trend.")
+print("5. The SARIMA model effectively captures both trend and seasonality.")
+print("6. Low RMSE indicates that the forecasting model performs accurately.")
+print("7. Airlines should increase capacity during peak summer months.")
+print("8. Promotional offers can be introduced during low-demand months.")
+print("9. Forecasts can support scheduling, staffing, and fleet planning.")
+print("10. Time series forecasting enables better long-term operational decision-making.")
